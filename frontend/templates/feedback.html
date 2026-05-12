@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.ico') }}" />
+    <title>Feedback</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='feedback.css') }}" />
+  </head>
+  <script src="{{ url_for('static', filename='typing.js') }}"></script>
+  <body>
+    <div class="flash">
+      <center>
+        <div class="container">
+          {% with messages = get_flashed_messages(with_categories=true) %} {% if
+          messages %} {% for category, message in messages %}
+          <div class="flash-message {{ category }}">
+            {{ message }}
+            <span
+              class="close"
+              onclick="this.parentElement.style.display='none';"
+              >&times;</span
+            >
+          </div>
+          {% endfor %} {% endif %} {% endwith %}
+        </div>
+      </center>
+    </div>
+    <div class="feedback">
+      <h1>User Feedback</h1>
+      <form action="/feedback" method="post">
+        <label for="username">Username:</label>
+        <input
+          type="text"
+          id="username"
+          name="username"
+          placeholder="Username"
+          required
+        />
+
+        <label for="remark">Your Feedback:</label>
+        <textarea
+          id="remark"
+          name="remark"
+          placeholder="Write Your Feedback Here..."
+          rows="4"
+          required
+        ></textarea>
+
+        <div style="display: flex">
+          <button type="submit">Submit</button>
+          <button type="button" onclick="redirectHome()">Back</button>
+        </div>
+      </form>
+    </div>
+  </body>
+</html>
