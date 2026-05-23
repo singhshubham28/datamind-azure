@@ -1,4 +1,5 @@
 import streamlit as st
+from flask_auth import sign_out_flask_auth
 
 
 def show_profile_page(username, authenticator):
@@ -109,6 +110,10 @@ def show_profile_page(username, authenticator):
         </div>
         """, unsafe_allow_html=True)
 
+        st.markdown("<div style='font-size:0.75rem;font-weight:600;color:#6B7280;margin:4px 0 8px;'>Account actions</div>", unsafe_allow_html=True)
+        if st.button("Logout", type="primary", width="stretch", key="profile_logout"):
+            sign_out_flask_auth()
+
         # Real-time usage stats from session state
         st.markdown(f"""
         <div class="prof-card" style="margin-bottom:14px;">
@@ -135,15 +140,6 @@ def show_profile_page(username, authenticator):
             </div>
         </div>
         """, unsafe_allow_html=True)
-
-        # Logout
-        if st.button("🚪 Logout", use_container_width=True, key="profile_logout"):
-            for key in ["authentication_status", "name", "username", "app_mode",
-                        "cv_tool", "cv_stage", "cv_result", "cv_files",
-                        "rename_dict", "missing_dict", "selected_tools",
-                        "files_analyzed", "pdfs_converted", "rows_processed", "charts_created"]:
-                st.session_state[key] = None
-            st.rerun()
 
     # ── RIGHT PANEL ───────────────────────────────────────────────────────────
     with right:

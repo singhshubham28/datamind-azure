@@ -1,6 +1,9 @@
 import streamlit as st
 import time
 import base64
+import io
+import sys
+from pathlib import Path
 from datetime import datetime
 from helper import (
     data as load_data,
@@ -19,6 +22,7 @@ from helper import (
 )
 import pandas as pd
 from convert_page import show_convert_page
+from flask_auth import require_flask_auth, sign_out_flask_auth
 
 
 # ─── PAGE CONFIG ───────────────────────────────────────────────────────────────
@@ -29,7 +33,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
     menu_items={
         "Get Help": "https://github.com/tHimanshu2003",
-        "Report a bug": "mailto:support@datamind.ai",
+        "Report a bug": "https://github.com/tHimanshu2003",
         "About": "# DataMind AI — Smart Data Analyzer",
     },
 )
@@ -134,6 +138,61 @@ footer { visibility: hidden !important; }
 st.markdown(CSS, unsafe_allow_html=True)
 
 
+def _version_tuple(version_text):
+    parts = str(version_text).split(".")
+    parsed = []
+    for p in parts[:3]:
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parsed.append(int(digits) if digits else 0)
+    while len(parsed) < 3:
+        parsed.append(0)
+    return tuple(parsed)
+
+
+if not hasattr(st, "rerun") and hasattr(st, "experimental_rerun"):
+    st.rerun = st.experimental_rerun
+
+if _version_tuple(st.__version__) < (1, 30, 0):
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    if py_ver == "3.9.7":
+        st.warning(
+            "Detected Python 3.9.7 with Streamlit "
+            + st.__version__
+            + ". Streamlit >=1.12.1 excludes Python 3.9.7. "
+            "Upgrade Python to 3.9.8+ (recommended 3.10+) and reinstall requirements to use the latest Streamlit."
+        )
+    else:
+        st.warning(
+            "Detected old Streamlit "
+            + st.__version__
+            + ". Upgrade with: .\\venv\\Scripts\\python.exe -m pip install --upgrade streamlit"
+        )
+
+
+auth_context = require_flask_auth()
+
+
+def _infer_file_type(uploaded_file):
+    mime_type = (uploaded_file.type or "").strip().lower()
+    if "/" in mime_type:
+        return mime_type.split("/", 1)[1]
+    return Path(uploaded_file.name).suffix.lower().lstrip(".")
+
+
+def _normalized_separator(raw_separator):
+    return None if raw_separator is None or not str(raw_separator).strip() else raw_separator
+
+
+@st.cache_data(show_spinner=False)
+def _load_dataset_cached(file_bytes, file_type, separator=None):
+    return load_data(io.BytesIO(file_bytes), file_type, separator)
+
+
+@st.cache_data(show_spinner=False)
+def _load_second_dataset_cached(file_bytes, file_type, separator=None):
+    return load_second_data(io.BytesIO(file_bytes), file_type=file_type, seperator=separator)
+
+
 # ─── HELPERS ──────────────────────────────────────────────────────────────────
 
 def log_activity(icon, bg, title, sub):
@@ -144,7 +203,6 @@ def log_activity(icon, bg, title, sub):
 
 
 def render_topbar():
-    import streamlit.components.v1 as _stc_tb
     st.markdown(
         '<div class="topbar">'
         '<div class="topbar-logo"><div class="topbar-logo-icon">'
@@ -169,16 +227,10 @@ def render_topbar():
         '<div class="tb-avatar">DM</div>'
         '</div></div>',
         unsafe_allow_html=True)
-    _stc_tb.html(
-        '<script>(function(){'
-        'var txt="DataMind",speed=115,pause=3200;'
-        'function g(){return window.parent.document.getElementById("logo-type");}'
-        'function run(){var el=g();if(!el){setTimeout(run,100);return;}'
-        'var i=0;(function t(){el=g();if(!el)return;'
-        'if(i<=txt.length){el.textContent=txt.slice(0,i++);setTimeout(t,speed);}'
-        'else{setTimeout(function(){i=0;run();},pause);}})();}'
-        'setTimeout(run,500);})();</script>',
-        height=0)
+    st.markdown(
+        '<style>#logo-type{display:inline-block;min-width:84px;}</style>'
+        '<script type="text/plain" id="logo-type">DataMind</script>',
+        unsafe_allow_html=True)
 
 
 def render_sidebar():
@@ -224,7 +276,7 @@ def render_sidebar():
     def nav_btn(label, key, active=False):
         cls = "sb-nav-active" if active else "sb-nav"
         st.sidebar.markdown("<div class='" + cls + "'>", unsafe_allow_html=True)
-        clicked = st.sidebar.button(label, key=key, use_container_width=True)
+        clicked = st.sidebar.button(label, key=key, width="stretch")
         st.sidebar.markdown("</div>", unsafe_allow_html=True)
         return clicked
 
@@ -242,6 +294,10 @@ def render_sidebar():
         st.session_state["app_mode"] = "📄  File Converter"
         st.rerun()
 
+    st.sidebar.markdown("<div style='margin:18px 0 8px;padding-top:12px;border-top:1px solid #f1f5f9;'></div>", unsafe_allow_html=True)
+    if st.sidebar.button("🚪 Logout", key="sidebar_logout", width="stretch"):
+        sign_out_flask_auth()
+
 
 def metric_card(icon, ibg, val, lbl, accent="#2563eb"):
     return (f"<div class='metric-card' style='--mc:{accent};'>"
@@ -256,7 +312,8 @@ def ai_insights_html(dataset, null_count, num_category, str_category):
     if null_count == 0:
         items.append(("#22c55e", "✓ No missing values — clean dataset"))
     else:
-        pct = round(null_count / (dataset.shape[0] * dataset.shape[1]) * 100, 1)
+        total_cells = max(dataset.shape[0] * dataset.shape[1], 1)
+        pct = round(null_count / total_cells * 100, 1)
         items.append(("#f59e0b", f"⚠ {null_count} null values found ({pct}%)"))
     dup = dataset.duplicated().sum()
     if dup == 0:
@@ -291,7 +348,6 @@ def render_activity_log():
 
 
 def render_hero():
-    import streamlit.components.v1 as _st_comp
     st.markdown("""
 <style>
 @keyframes tw-blink{0%,100%{opacity:1}50%{opacity:0}}
@@ -323,19 +379,11 @@ def render_hero():
     <div class="hero-stat-cell"><div class="hero-stat-val" style="color:#16a34a;">100%</div><div class="hero-stat-lbl">No-Code</div></div>
   </div>
 </div>""", unsafe_allow_html=True)
-    _st_comp.html("""<script>
-(function(){
-  var quotes=["Turn Data into Decisions.","Analyze. Visualize. Understand.","Your Data, Smarter Every Second.","From Raw Data to Real Insights.","Simplify Data. Amplify Impact."];
-  var idx=0,speed=72,del_speed=38,pause=2600;
-  function el(){return window.parent.document.getElementById("tw-typed");}
-  function typeText(txt,cb){var e=el();if(!e){setTimeout(function(){typeText(txt,cb);},100);return;}
-    var i=0;(function t(){if(i<=txt.length){e.textContent=txt.slice(0,i++);setTimeout(t,speed);}else{setTimeout(cb,pause);}})();}
-  function deleteText(cb){var e=el();if(!e)return;var txt=e.textContent;
-    (function d(){if(txt.length>0){txt=txt.slice(0,-1);e.textContent=txt;setTimeout(d,del_speed);}else{setTimeout(cb,200);}})();}
-  function cycle(){typeText(quotes[idx],function(){deleteText(function(){idx=(idx+1)%quotes.length;cycle();});});}
-  setTimeout(cycle,700);
-})();
-</script>""", height=0)
+    st.markdown(
+    '<div style="font-size:0.95rem;color:#2563eb;font-weight:700;letter-spacing:-0.01em;margin-top:4px;">'
+    'Turn Data into Decisions.'
+    '</div>',
+    unsafe_allow_html=True)
 
 
 def render_feature_cards():
@@ -367,6 +415,9 @@ for k, v in [
 ]:
     if k not in st.session_state:
         st.session_state[k] = v
+
+st.session_state["username"] = auth_context["username"]
+st.session_state["name"] = auth_context["name"]
 
 # ─── RENDER SHELL ─────────────────────────────────────────────────────────────
 render_topbar()
@@ -423,14 +474,18 @@ else:
         '</div>', unsafe_allow_html=True)
 
     if uploaded_file is not None:
-        file_type = uploaded_file.type.split("/")[1]
+        file_type = _infer_file_type(uploaded_file)
         if file_type == "plain":
             _, cc, _ = st.columns([1, 2, 1])
             with cc:
                 seperator = st.text_input("Data separator:", max_chars=5)
-            dataset = load_data(uploaded_file, file_type, seperator)
+            dataset = _load_dataset_cached(uploaded_file.getvalue(), file_type, _normalized_separator(seperator))
         else:
-            dataset = load_data(uploaded_file, file_type)
+            dataset = _load_dataset_cached(uploaded_file.getvalue(), file_type)
+
+        if dataset is None:
+            st.warning("Could not load the file yet. If this is a TXT file, enter a separator and press Enter.")
+            st.stop()
 
         (dataset_description, shape, columns, num_category,
          str_category, null_values, dtypes, unique,
@@ -454,30 +509,31 @@ else:
             f"<span><b>{uploaded_file.name}</b> · {shape[0]} rows · {shape[1]} cols · {size_mb} MB</span>"
             f"</div>", unsafe_allow_html=True)
 
-        np_ = round(null_count / (shape[0] * shape[1]) * 100, 1) if shape[0] > 0 else 0
+        total_cells = shape[0] * shape[1]
+        np_ = round(null_count / total_cells * 100, 1) if total_cells > 0 else 0
         ac  = "#ef4444" if null_count > 0 else "#22c55e"
         ib  = "#fef2f2" if null_count > 0 else "#f0fdf4"
 
         mc1, mc2, mc3, mc4 = st.columns(4)
         with mc1:
             st.markdown(metric_card("📋", "#eff6ff", str(shape[0]), "Total rows", "#2563eb"), unsafe_allow_html=True)
-            if st.button("→ Preview data", key="open_preview", use_container_width=True, type="secondary"):
+            if st.button("→ Preview data", key="open_preview", width="stretch", type="secondary"):
                 st.session_state["panel"] = "preview" if st.session_state.get("panel") != "preview" else None
                 st.rerun()
         with mc2:
             st.markdown(metric_card("🗂️", "#f0fdf4", str(shape[1]), "Columns", "#22c55e"), unsafe_allow_html=True)
-            if st.button("→ Manage columns", key="open_columns", use_container_width=True, type="secondary"):
+            if st.button("→ Manage columns", key="open_columns", width="stretch", type="secondary"):
                 st.session_state["panel"] = "columns" if st.session_state.get("panel") != "columns" else None
                 st.rerun()
         with mc3:
             st.markdown(metric_card("⚠️", ib, str(null_count), f"Nulls ({np_}%)", ac), unsafe_allow_html=True)
             if st.button("→ Fix null values" if null_count > 0 else "✓ No nulls",
-                         key="open_nulls", use_container_width=True, type="secondary", disabled=(null_count == 0)):
+                         key="open_nulls", width="stretch", type="secondary", disabled=(null_count == 0)):
                 st.session_state["panel"] = "nulls" if st.session_state.get("panel") != "nulls" else None
                 st.rerun()
         with mc4:
             st.markdown(metric_card("💾", "#faf5ff", str(size_mb), "File size MB", "#7c3aed"), unsafe_allow_html=True)
-            if st.button("→ Download clean", key="open_download", use_container_width=True, type="secondary"):
+            if st.button("→ Download clean", key="open_download", width="stretch", type="secondary"):
                 st.session_state["panel"] = "download" if st.session_state.get("panel") != "download" else None
                 st.rerun()
 
@@ -490,7 +546,7 @@ else:
                 "padding:18px 20px;margin:12px 0;box-shadow:0 2px 8px rgba(0,0,0,0.06);'>"
                 "<div style='font-size:0.85rem;font-weight:700;color:#111827;margin-bottom:12px;'>📋 Data Preview</div>",
                 unsafe_allow_html=True)
-            st.dataframe(dataset.head(50), use_container_width=True, height=320)
+            st.dataframe(dataset.head(50), width="stretch", height=320)
             _, dlc = st.columns([4, 1])
             with dlc:
                 download_data(dataset, label="preview_download")
@@ -513,7 +569,7 @@ else:
                 if drop_sel:
                     preview_drop = drop_items(dataset, drop_sel)
                     st.caption(f"Preview: {preview_drop.shape[0]} rows × {preview_drop.shape[1]} cols remaining")
-                    st.dataframe(preview_drop.head(10), use_container_width=True, height=200)
+                    st.dataframe(preview_drop.head(10), width="stretch", height=200)
                     download_data(preview_drop, label="drop_cols_dl")
             with col_tabs[1]:
                 if "qp_rename_dict" not in st.session_state:
@@ -530,7 +586,7 @@ else:
                     with r2:
                         if st.button("Apply", key="qp_rename_apply", type="primary"):
                             renamed = rename_columns(dataset, st.session_state.qp_rename_dict)
-                            st.dataframe(renamed.head(10), use_container_width=True)
+                            st.dataframe(renamed.head(10), width="stretch")
                             download_data(renamed, label="rename_dl")
                             st.session_state.qp_rename_dict = {}
             st.markdown("</div>", unsafe_allow_html=True)
@@ -550,8 +606,11 @@ else:
             if not null_series.empty:
                 ndf_display = null_series.reset_index()
                 ndf_display.columns = ["Column", "Null Count"]
-                ndf_display["% of rows"] = (ndf_display["Null Count"] / shape[0] * 100).round(1).astype(str) + "%"
-                st.dataframe(ndf_display, use_container_width=True, hide_index=True)
+                if shape[0] > 0:
+                    ndf_display["% of rows"] = (ndf_display["Null Count"] / shape[0] * 100).round(1).astype(str) + "%"
+                else:
+                    ndf_display["% of rows"] = "0.0%"
+                st.dataframe(ndf_display, width="stretch", hide_index=True)
 
             st.markdown("<div style='font-size:0.82rem;font-weight:600;color:#374151;margin:14px 0 8px;'>Choose how to handle nulls:</div>", unsafe_allow_html=True)
             null_action = st.radio("Action", ["Drop rows with any null", "Drop rows where ALL values are null", "Fill nulls with a value"], key="null_action_radio", label_visibility="collapsed", horizontal=True)
@@ -564,7 +623,7 @@ else:
                 st.markdown(f"<div style='background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:10px 16px;margin:10px 0;font-size:0.82rem;color:#92400e;'>⚡ Preview: <b>{cleaned_preview.shape[0]}</b> rows will remain · <b>{removed_preview}</b> rows will be removed</div>", unsafe_allow_html=True)
                 col_apply, col_reset = st.columns([2, 1])
                 with col_apply:
-                    if st.button("✅  Apply — Remove null rows now", key="null_apply_drop", type="primary", use_container_width=True):
+                    if st.button("✅  Apply — Remove null rows now", key="null_apply_drop", type="primary", width="stretch"):
                         import io
                         buf = io.BytesIO()
                         cleaned_preview.to_csv(buf, index=False)
@@ -576,7 +635,7 @@ else:
                         st.rerun()
                 with col_reset:
                     if st.session_state.get("null_result_bytes"):
-                        if st.button("🗑 Reset", key="null_reset_drop", use_container_width=True):
+                        if st.button("🗑 Reset", key="null_reset_drop", width="stretch"):
                             st.session_state.pop("null_result_bytes", None)
                             st.rerun()
 
@@ -602,7 +661,7 @@ else:
                     st.markdown("<div style='background:#f8faff;border:1px solid #e0e7ff;border-radius:8px;padding:10px 14px;margin:8px 0;font-size:0.78rem;color:#374151;'><b>Queue:</b> " + items_html + "</div>", unsafe_allow_html=True)
                     fa, fb = st.columns([2, 1])
                     with fa:
-                        if st.button("✅  Apply — Fill null values now", key="qp_fill_apply", type="primary", use_container_width=True):
+                        if st.button("✅  Apply — Fill null values now", key="qp_fill_apply", type="primary", width="stretch"):
                             import io
                             filled    = handling_missing_values(dataset, "Filling in Missing Values", st.session_state.qp_fill_dict)
                             remaining = int(filled.isnull().sum().sum())
@@ -616,7 +675,7 @@ else:
                             st.session_state.qp_fill_dict = {}
                             st.rerun()
                     with fb:
-                        if st.button("✕ Clear queue", key="qp_fill_clear", use_container_width=True):
+                        if st.button("✕ Clear queue", key="qp_fill_clear", width="stretch"):
                             st.session_state.qp_fill_dict = {}
                             st.rerun()
 
@@ -626,7 +685,7 @@ else:
                          if _mode == "drop"
                          else f"✓ Done! <b>{st.session_state['null_result_removed']}</b> nulls filled · <b>{st.session_state['null_result_rows']}</b> rows total")
                 st.markdown(f"<div style='background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:12px 16px;margin:12px 0;font-size:0.82rem;color:#166534;font-weight:500;'>{_msg}</div>", unsafe_allow_html=True)
-                st.download_button(label="⬇  Download cleaned CSV", data=st.session_state["null_result_bytes"], file_name="cleaned_data.csv", mime="text/csv", use_container_width=True, type="primary")
+                st.download_button(label="⬇  Download cleaned CSV", data=st.session_state["null_result_bytes"], file_name="cleaned_data.csv", mime="text/csv", width="stretch", type="primary")
 
             st.markdown("</div>", unsafe_allow_html=True)
             if st.button("✕ Close panel", key="close_nulls"):
@@ -673,7 +732,7 @@ else:
             with [tc1, tc2, tc3][idx % 3]:
                 is_sel = fn_tool in st.session_state.selected_tools
                 lbl    = tool_icons.get(fn_tool, "") + "  " + fn_tool + ("  ✓" if is_sel else "")
-                if st.button(lbl, key="tool_btn_" + fn_tool, use_container_width=True, type="primary" if is_sel else "secondary"):
+                if st.button(lbl, key="tool_btn_" + fn_tool, width="stretch", type="primary" if is_sel else "secondary"):
                     if is_sel: st.session_state.selected_tools.remove(fn_tool)
                     else:      st.session_state.selected_tools.append(fn_tool)
                     st.rerun()
@@ -691,7 +750,7 @@ else:
         tab1, tab2, tab3, tab4 = st.tabs(["DATA PREVIEW", "OVERVIEW", "CHARTS", "INSIGHTS"])
 
         with tab1:
-            st.dataframe(dataset, use_container_width=True, height=400)
+            st.dataframe(dataset, width="stretch", height=400)
             _, dlc = st.columns([4, 1])
             with dlc:
                 download_data(dataset, label="dataset_preview")
@@ -716,13 +775,13 @@ else:
                 ca, cb = st.columns(2)
                 with ca:
                     st.caption("Numeric")
-                    st.dataframe(pd.DataFrame(num_category, columns=["Column"]), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(num_category, columns=["Column"]), width="stretch", hide_index=True)
                 with cb:
                     st.caption("Categorical")
-                    st.dataframe(pd.DataFrame(str_category, columns=["Column"]), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(str_category, columns=["Column"]), width="stretch", hide_index=True)
             st.markdown("<br>", unsafe_allow_html=True)
             st.markdown("**📊 Dataset statistics**")
-            st.dataframe(dataset_description, use_container_width=True)
+            st.dataframe(dataset_description, width="stretch")
 
         with tab3:
             st.markdown("<br>", unsafe_allow_html=True)
@@ -871,7 +930,7 @@ else:
             elif err:
                 st.error(f"Chart error: {err}"); st.caption("Try different columns or chart type.")
             elif fig:
-                st.plotly_chart(fig, use_container_width=True, config={"displaylogo":False,"modeBarButtonsToRemove":["lasso2d","select2d"],"toImageButtonOptions":{"format":"png","filename":chart_title or "datamind_chart","height":chart_height,"width":1400,"scale":2}})
+                st.plotly_chart(fig, width="stretch", config={"displaylogo":False,"modeBarButtonsToRemove":["lasso2d","select2d"],"toImageButtonOptions":{"format":"png","filename":chart_title or "datamind_chart","height":chart_height,"width":1400,"scale":2}})
                 st.session_state.charts_created += 1
                 dots = "".join([f"<span style='display:inline-block;width:13px;height:13px;border-radius:50%;background:{c};margin-right:3px;'></span>" for c in palette])
                 st.markdown(f"<div style='display:flex;align-items:center;gap:8px;margin-top:4px;font-size:0.75rem;color:#9ca3af;'><span>Palette: <b style='color:#374151;'>{palette_name}</b></span>{dots}</div>", unsafe_allow_html=True)
@@ -880,7 +939,7 @@ else:
                 with dl2:
                     try:
                         img_bytes = pio.to_image(fig, format="jpg", width=1400, height=chart_height, scale=2)
-                        st.download_button(label="⬇ Download JPG", data=img_bytes, file_name=(chart_title or "chart").replace(" ","_")+".jpg", mime="image/jpeg", use_container_width=True, type="primary")
+                        st.download_button(label="⬇ Download JPG", data=img_bytes, file_name=(chart_title or "chart").replace(" ","_")+".jpg", mime="image/jpeg", width="stretch", type="primary")
                     except: st.caption("Install kaleido: `pip install kaleido`")
                 with dl3: download_data(dataset, label="chart_data")
 
@@ -893,14 +952,14 @@ else:
             if ndf.empty: st.success("✓ No null values in any column")
             else:
                 st.markdown("**🔢 Null values per column**")
-                st.dataframe(ndf, use_container_width=True, hide_index=True)
+                st.dataframe(ndf, width="stretch", hide_index=True)
 
         st.markdown("<br>", unsafe_allow_html=True)
 
         # ── SELECTED TOOL PANELS ───────────────────────────────────────────────
         if "Overview" in mfs:
             st.markdown("<div class='section-hdr'>Dataset Overview</div>", unsafe_allow_html=True)
-            st.dataframe(dataset_description, use_container_width=True)
+            st.dataframe(dataset_description, width="stretch")
 
         if "Outliers" in mfs:
             st.markdown("<div class='section-hdr'>Outliers</div>", unsafe_allow_html=True)
@@ -911,7 +970,7 @@ else:
             st.markdown("<div class='section-hdr'>Drop Columns</div>", unsafe_allow_html=True)
             md_ = st.multiselect("Select columns to drop:", dataset.columns)
             dr_ = drop_items(dataset, md_)
-            st.dataframe(dr_, use_container_width=True)
+            st.dataframe(dr_, width="stretch")
             download_data(dr_, label="dropped")
 
         if "Drop Categorical Rows" in mfs:
@@ -919,7 +978,7 @@ else:
             fc_ = st.selectbox("Select column:", options=dataset.columns, key="drop_cat_col")
             fv_ = st.multiselect("Values to remove from '" + fc_ + "':", dataset[fc_].unique())
             fd_ = filter_data(dataset, fc_, fv_)
-            st.dataframe(fd_, use_container_width=True)
+            st.dataframe(fd_, width="stretch")
             download_data(fd_, label="filtered")
 
         if "Drop Numeric Rows" in mfs:
@@ -931,7 +990,7 @@ else:
             else:
                 sv,ev = st.select_slider("Select range:", options=sr_, value=(min(sr_),max(sr_)))
                 nfd   = num_filter_data(dataset, sv, ev, nfc, param=opt)
-                st.dataframe(nfd, use_container_width=True)
+                st.dataframe(nfd, width="stretch")
                 download_data(nfd, label="num_filtered")
 
         if "Rename Columns" in mfs:
@@ -946,7 +1005,7 @@ else:
             with rc2_:
                 if st.button("Apply Changes", key="rename_apply", type="primary"):
                     rc = rename_columns(dataset, st.session_state.rename_dict)
-                    st.dataframe(rc, use_container_width=True)
+                    st.dataframe(rc, width="stretch")
                     download_data(rc, label="renamed")
                     st.session_state.rename_dict = {}
 
@@ -960,7 +1019,7 @@ else:
             if hmvo=="Drop Null Values":
                 dnvo = st.radio("Option:", ("Drop all null value rows","Only Drop Rows that contains all null values"))
                 dnv  = handling_missing_values(dataset, dnvo)
-                st.dataframe(dnv, use_container_width=True)
+                st.dataframe(dnv, width="stretch")
                 download_data(dnv, label="dropna")
             elif hmvo=="Filling in Missing Values":
                 if "missing_dict" not in st.session_state: st.session_state.missing_dict = {}
@@ -981,7 +1040,7 @@ else:
                     with fc2_:
                         if st.button("Apply Changes", key="missing_apply", type="primary"):
                             fcol = handling_missing_values(dataset, hmvo, st.session_state.missing_dict)
-                            st.dataframe(fcol, use_container_width=True)
+                            st.dataframe(fcol, width="stretch")
                             download_data(fcol, label="fillna")
                             st.session_state.missing_dict = {}
 
@@ -992,18 +1051,26 @@ else:
             if dwo=="Merging On Index":
                 dwf = st.file_uploader("Upload second file to merge", type=[ext])
                 if dwf:
-                    sd = load_second_data(dwf, file_type=dwf.type.split("/")[1])
+                    sd_type = _infer_file_type(dwf)
+                    sd = _load_second_dataset_cached(dwf.getvalue(), file_type=sd_type)
+                    if sd is None:
+                        st.warning("Could not load the second file for merging.")
+                        st.stop()
                     sc = match_elements(dataset.columns, sd.columns)
                     mk = st.selectbox("Merge key:", options=sc)
                     md = data_wrangling(dataset, sd, mk, dwo)
-                    st.dataframe(md, use_container_width=True)
+                    st.dataframe(md, width="stretch")
                     download_data(md, label="merged")
             if dwo=="Concatenating On Axis":
                 dwf2 = st.file_uploader("Upload second file to concatenate", type=[ext])
                 if dwf2:
-                    sd2 = load_second_data(dwf2, file_type=dwf2.type.split("/")[1])
+                    sd2_type = _infer_file_type(dwf2)
+                    sd2 = _load_second_dataset_cached(dwf2.getvalue(), file_type=sd2_type)
+                    if sd2 is None:
+                        st.warning("Could not load the second file for concatenation.")
+                        st.stop()
                     cd  = data_wrangling(dataset, sd2, None, dwo)
-                    st.dataframe(cd, use_container_width=True)
+                    st.dataframe(cd, width="stretch")
                     download_data(cd, label="concatenated")
 
     else:

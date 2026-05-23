@@ -1,0 +1,34 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+Data-Mind/venv/
+frontend/venv/
+
+# Environment files
+.env
+.env.*
+Data-Mind/.env
+frontend/.env
+
+# Streamlit / app runtime files
+.streamlit/
+*.log
+
+# Build / packaging outputs
+build/
+dist/
+*.egg-info/
+
+# Local temp and generated data
+Data-Mind/temp/
+*.tmp
+*.temp
+
+# OS junk
+.DS_Store
+Thumbs.db

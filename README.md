@@ -27,7 +27,7 @@ Data Mind is a web-based data analysis and preprocessing application developed u
 - HTML
 - CSS
 - Streamlit
-- Vite React
+- JavaScript
 
 ## Backend
 - Python
@@ -35,12 +35,11 @@ Data Mind is a web-based data analysis and preprocessing application developed u
 
 ## Database
 - MongoDB
-- Deta Base
+- MongoDB Atlas / local MongoDB
 
 ## Libraries
 - Pandas
 - NumPy
-- Streamlit Authenticator
 
 ---
 
@@ -97,12 +96,23 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
+Python note:
+
+- Streamlit versions newer than 1.12.0 do not support Python 3.9.7.
+- Use Python 3.9.8+ (recommended 3.10+) for latest Streamlit.
+
+If you already had an older environment, force an upgrade:
+
+```bash
+python -m pip install --upgrade -r requirements.txt
+```
+
 ---
 
 # ▶️ Run Flask Application
 
 ```bash
-python app.py
+python frontend/app.py
 ```
 
 ---
@@ -110,7 +120,7 @@ python app.py
 # ▶️ Run Streamlit Application
 
 ```bash
-streamlit run main.py
+python -m streamlit run main.py
 ```
 
 ---
@@ -143,10 +153,10 @@ Contains user instructions and project details.
 
 # 🔐 Authentication Features
 
-- User Sign Up
-- User Login
-- Logout System
-- Session Handling
+- User Sign Up through Flask
+- User Login through Flask-issued tokens
+- Logout System backed by Flask token invalidation
+- Session Handling inside Streamlit after Flask validation
 
 ---
 

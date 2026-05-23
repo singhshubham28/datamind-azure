@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, request, jsonify
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
+from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
 
@@ -31,21 +32,18 @@ db["auth_tokens"].create_index("created", expireAfterSeconds=300)
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def hash_password(password):
-    try:
-        from streamlit_authenticator.utilities.hasher import Hasher
-        return Hasher.hash(password)
-    except Exception:
-        import streamlit_authenticator as stauth
-        return stauth.Hasher([password]).generate()[0]
+    return generate_password_hash(password)
 
 
 def check_password(plain, hashed):
+    if check_password_hash(hashed, plain):
+        return True
+
     try:
-        from streamlit_authenticator.utilities.hasher import Hasher
-        return Hasher.check_pw(plain, hashed)
-    except Exception:
         import bcrypt
         return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
 
 
 def validate_email(email):
@@ -63,6 +61,19 @@ def create_auth_token(username, name):
         "created":  datetime.datetime.utcnow()  # utcnow() required for MongoDB TTL index
     })
     return token
+
+
+def _token_payload(token_document):
+    if not token_document:
+        return None
+
+    user = users_collection.find_one({"username": token_document.get("username")}, {"_id": 0}) or {}
+    return {
+        "valid": True,
+        "username": token_document.get("username"),
+        "name": token_document.get("name") or user.get("name") or token_document.get("username"),
+        "joined_date": user.get("date_joined", "2026"),
+    }
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -124,8 +135,7 @@ def signup():
     token = create_auth_token(username, name)
 
     return jsonify({
-        "message":  "Account created successfully.",
-        "redirect": f"http://127.0.0.1:8501/?token={token}"  # ✅ fixed: was localhost:8501
+        "message":  "Account created successfully. Please sign in.",
     }), 201
 
 
@@ -160,8 +170,35 @@ def signin():
 
     return jsonify({
         "message":  "Signed in successfully.",
-        "redirect": f"http://127.0.0.1:8501/?token={token}"  # ✅ fixed: was localhost:8501
+        "redirect": f"http://127.0.0.1:8501/?token={token}"
     }), 200
+
+
+@app.route("/api/validate-token", methods=["POST"])
+def validate_token():
+    data = request.get_json(silent=True) or {}
+    token = (data.get("token") or "").strip()
+
+    if not token:
+        return jsonify({"valid": False, "message": "Token is required."}), 400
+
+    token_document = db["auth_tokens"].find_one({"token": token}, {"_id": 0})
+    payload = _token_payload(token_document)
+    if not payload:
+        return jsonify({"valid": False, "message": "Invalid or expired token."}), 401
+
+    return jsonify(payload), 200
+
+
+@app.route("/api/logout", methods=["POST"])
+def logout():
+    data = request.get_json(silent=True) or {}
+    token = (data.get("token") or "").strip()
+
+    if token:
+        db["auth_tokens"].delete_many({"token": token})
+
+    return jsonify({"message": "Logged out successfully."}), 200
 
 
 # ── FORGOT PASSWORD ───────────────────────────────────────────────────────────

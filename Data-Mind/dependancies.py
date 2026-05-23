@@ -18,9 +18,9 @@ users_collection.create_index("key", unique=True)
 
 
 def hash_password(plain_password: str) -> str:
-    """Hash a plain-text password using streamlit-authenticator's Hasher."""
-    from streamlit_authenticator.utilities.hasher import Hasher
-    return Hasher.hash(plain_password)
+    """Hash a plain-text password using Flask-compatible password hashing."""
+    from werkzeug.security import generate_password_hash
+    return generate_password_hash(plain_password)
 
 
 def insert_user(username, email, password):

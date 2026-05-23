@@ -631,7 +631,7 @@ def _render_tool_grid(tools, key_prefix, n_cols):
                 f"<div class='dm-tool-sub'>{tool['sub']}</div>"
                 f"</div>",
                 unsafe_allow_html=True)
-            if st.button("Use Tool →", key=f"{key_prefix}_{tool['key']}", use_container_width=True):
+            if st.button("Use Tool →", key=f"{key_prefix}_{tool['key']}", width="stretch"):
                 clicked = tool["key"]
     return clicked
 
@@ -1102,7 +1102,7 @@ def show_convert_page():
                 st.markdown(f"<div style='text-align:center;margin:10px 0;'>{fmt_html}</div>", unsafe_allow_html=True)
 
                 st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
-                if st.button("Continue →", key="cv_continue", type="primary", use_container_width=True):
+                if st.button("Continue →", key="cv_continue", type="primary", width="stretch"):
                     st.session_state.cv_stage = "preview"
                     st.rerun()
 
@@ -1171,7 +1171,7 @@ def show_convert_page():
                 """, unsafe_allow_html=True)
 
             out_fmt = tool["title"].split(" to ")[-1] if " to " in tool["title"] else "PDF"
-            if st.button(f"Convert to {out_fmt} →", key="cv_convert_btn", type="primary", use_container_width=True):
+            if st.button(f"Convert to {out_fmt} →", key="cv_convert_btn", type="primary", width="stretch"):
                 st.session_state.cv_stage = "converting"
                 st.rerun()
 
@@ -1242,14 +1242,14 @@ def show_convert_page():
                 st.download_button(
                     f"⬇  Download {filename}",
                     file_bytes, filename, mime,
-                    use_container_width=True,
+                    width="stretch",
                     type="primary",
                     key="cv_final_dl",
                 )
 
                 st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
 
-                if st.button("🔄  Convert another file", use_container_width=True, key="cv_another"):
+                if st.button("🔄  Convert another file", width="stretch", key="cv_another"):
                     st.session_state.cv_tool   = None
                     st.session_state.cv_stage  = "landing"
                     st.session_state.cv_result = None
